@@ -1,25 +1,6 @@
-# Byte-compiled / optimized / DLL files
+/target/
+*.log
 __pycache__/
 *.py[cod]
-*$py.class
-
-# Config and local credentials
-config.json
-*.env
-.env.*
-
-# Logs
-*.log
-
-# Environments
 .venv/
-env/
-venv/
-ENV/
-
-# OS / Editor files
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/
-*.swp
+.pytest_cache/

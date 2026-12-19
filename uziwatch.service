@@ -1,0 +1,17 @@
+[Unit]
+Description=UziWatch (Plex Stream Monitor & Next-Episode Queue Advancer)
+After=network-online.target graphical-session.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Documents/Projects/UziWatch
+ExecStart=%h/.local/bin/uziwatch run
+Restart=always
+RestartSec=10
+Environment=UZIWATCH_PROJECT_ROOT=%h/Documents/Projects/UziWatch
+Environment=RUST_LOG=info
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=default.target
