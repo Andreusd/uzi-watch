@@ -29,6 +29,32 @@ fn default_true() -> bool {
     true
 }
 
+fn default_web_bind() -> String {
+    "0.0.0.0".to_string()
+}
+
+fn default_web_port() -> u16 {
+    8004
+}
+
+fn default_shows_path() -> String {
+    home_dir()
+        .join("Documents")
+        .join("Torrent")
+        .join("Shows")
+        .to_string_lossy()
+        .to_string()
+}
+
+fn default_movies_path() -> String {
+    home_dir()
+        .join("Documents")
+        .join("Torrent")
+        .join("Movies")
+        .to_string_lossy()
+        .to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default = "default_plex_url")]
@@ -51,6 +77,20 @@ pub struct AppConfig {
     pub telegram_token: String,
     #[serde(default)]
     pub telegram_chat_id: String,
+    #[serde(default = "default_true")]
+    pub web_enabled: bool,
+    #[serde(default = "default_web_bind")]
+    pub web_bind: String,
+    #[serde(default = "default_web_port")]
+    pub web_port: u16,
+    #[serde(default = "default_true")]
+    pub web_tls: bool,
+    #[serde(default = "default_true")]
+    pub web_require_pin: bool,
+    #[serde(default = "default_shows_path")]
+    pub default_shows_path: String,
+    #[serde(default = "default_movies_path")]
+    pub default_movies_path: String,
 }
 
 impl Default for AppConfig {
@@ -66,6 +106,13 @@ impl Default for AppConfig {
             enable_tray: default_true(),
             telegram_token: String::new(),
             telegram_chat_id: String::new(),
+            web_enabled: default_true(),
+            web_bind: default_web_bind(),
+            web_port: default_web_port(),
+            web_tls: default_true(),
+            web_require_pin: default_true(),
+            default_shows_path: default_shows_path(),
+            default_movies_path: default_movies_path(),
         }
     }
 }
@@ -104,6 +151,10 @@ impl AppConfig {
             "{ws_base}/:/websockets/notifications?X-Plex-Token={}",
             self.plex_token
         )
+    }
+
+    pub fn web_scheme(&self) -> &'static str {
+        if self.web_tls { "https" } else { "http" }
     }
 }
 
@@ -200,9 +251,12 @@ pub fn load_config_with_fallbacks(primary: &Path, legacy_paths: &[PathBuf]) -> A
                 primary.display()
             );
             if let Err(err) = save_config_to(&cfg, primary) {
-                warn!("Could not write migrated config to {}: {}", primary.display(), err);
+                warn!(
+                    "Could not write migrated config to {}: {}",
+                    primary.display(),
+                    err
+                );
             }
-            // Also copy plex-icon.png if present alongside legacy config
             if let (Some(src_dir), Some(dst_dir)) = (legacy.parent(), primary.parent()) {
                 let src_icon = src_dir.join("plex-icon.png");
                 let dst_icon = dst_dir.join("plex-icon.png");
@@ -235,6 +289,10 @@ fn read_config_file(path: &Path) -> Option<AppConfig> {
     }
 }
 
+pub fn save_config(cfg: &AppConfig) -> std::io::Result<()> {
+    save_config_to(cfg, &config_path())
+}
+
 pub fn save_config_to(cfg: &AppConfig, path: &Path) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -262,6 +320,9 @@ mod tests {
         assert_eq!(cfg.plex_base_url(), "http://127.0.0.1:32400");
         assert_eq!(cfg.qb_base_url(), "http://localhost:8080");
         assert_eq!(cfg.plex_web_url(), "http://127.0.0.1:32400/web");
+        assert_eq!(cfg.web_port, 8004);
+        assert!(cfg.web_tls);
+        assert!(cfg.web_require_pin);
         assert_eq!(
             cfg.plex_ws_url(),
             "ws://127.0.0.1:32400/:/websockets/notifications?X-Plex-Token=abc123"
@@ -303,6 +364,8 @@ mod tests {
         assert!((cfg.watched_threshold - 0.85).abs() < f64::EPSILON);
         assert!(cfg.enable_tray);
         assert!(cfg.notify_desktop);
+        assert!(cfg.web_enabled);
+        assert_eq!(cfg.web_port, 8004);
         assert!(primary.exists(), "Primary config should be created on migration");
     }
 }

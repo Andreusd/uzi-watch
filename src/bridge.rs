@@ -1,24 +1,26 @@
 //! Core playback-to-qBittorrent bridge state and polling loop for UziWatch.
 
-use crate::config::{AppConfig, config_path, load_config};
+use crate::config::{AppConfig, config_path, load_config, save_config};
 use crate::notifications::send_notification;
 use crate::plex::{PlexClient, PlexSession};
 use crate::qbittorrent::{
     FileSelection, QBittorrentClient, QueueOutcome, find_matching_torrent,
     select_next_episode_files,
 };
-use std::collections::HashMap;
+use serde::Serialize;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, watch};
 use tracing::{debug, error, info, warn};
 
 const HANDLED_TTL: Duration = Duration::from_secs(7200); // 2 hours
 const PLAYBACK_STALE_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOADING_BADGE_DURATION: Duration = Duration::from_secs(15);
+const MAX_QUEUE_HISTORY: usize = 20;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct PlaybackSnapshot {
     pub show: String,
     pub season: u32,
@@ -26,11 +28,22 @@ pub struct PlaybackSnapshot {
     pub progress_pct: f64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct QueueHistoryEntry {
+    pub timestamp: u64,
+    pub show: String,
+    pub season: u32,
+    pub files: Vec<String>,
+    pub source: String, // "auto" | "manual"
+}
+
 #[derive(Debug, Clone)]
 pub struct BridgeSnapshot {
     pub plex_online: bool,
     pub current_playback: Option<PlaybackSnapshot>,
+    pub active_sessions: Vec<PlexSession>,
     pub last_queued: Option<String>,
+    pub queue_history: Vec<QueueHistoryEntry>,
     pub recently_queued: bool,
     pub ahead_count: usize,
     pub watched_threshold: f64,
@@ -48,8 +61,10 @@ struct PlaybackInfo {
 struct BridgeState {
     handled_episodes: HashMap<(String, u32, u32), Instant>,
     current_playback: Option<PlaybackInfo>,
+    active_sessions: Vec<PlexSession>,
     last_queued: Option<String>,
     last_queued_at: Option<Instant>,
+    queue_history: VecDeque<QueueHistoryEntry>,
     plex_online: bool,
     cfg_mtime: Option<SystemTime>,
 }
@@ -67,10 +82,18 @@ fn read_cfg_mtime() -> Option<SystemTime> {
         .and_then(|m| m.modified().ok())
 }
 
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 impl Bridge {
     pub fn new(config: AppConfig) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(concat!("UziWatch/", env!("CARGO_PKG_VERSION")))
+            .cookie_store(true)
             .build()
             .expect("valid reqwest client");
 
@@ -80,8 +103,10 @@ impl Bridge {
             state: StdMutex::new(BridgeState {
                 handled_episodes: HashMap::new(),
                 current_playback: None,
+                active_sessions: Vec::new(),
                 last_queued: None,
                 last_queued_at: None,
+                queue_history: VecDeque::with_capacity(MAX_QUEUE_HISTORY),
                 plex_online: true,
                 cfg_mtime: read_cfg_mtime(),
             }),
@@ -91,6 +116,14 @@ impl Bridge {
 
     pub fn config(&self) -> AppConfig {
         self.config.lock().unwrap().clone()
+    }
+
+    pub fn update_config(&self, new_cfg: AppConfig) -> std::io::Result<()> {
+        save_config(&new_cfg)?;
+        *self.config.lock().unwrap() = new_cfg;
+        self.state.lock().unwrap().cfg_mtime = read_cfg_mtime();
+        self.tray_notify.notify_one();
+        Ok(())
     }
 
     pub fn http(&self) -> &reqwest::Client {
@@ -130,6 +163,9 @@ impl Bridge {
             let mut st = self.state.lock().unwrap();
             if st.plex_online != online {
                 st.plex_online = online;
+                if !online {
+                    st.active_sessions.clear();
+                }
                 true
             } else {
                 false
@@ -138,6 +174,35 @@ impl Bridge {
         if changed {
             self.tray_notify.notify_one();
         }
+    }
+
+    pub fn set_active_sessions(&self, sessions: Vec<PlexSession>) {
+        self.state.lock().unwrap().active_sessions = sessions;
+    }
+
+    pub fn record_queue_event(&self, show: String, season: u32, files: Vec<String>, source: &str) {
+        let summary = if season > 0 {
+            format!("{show} S{season:02} ({} eps)", files.len())
+        } else {
+            format!("{show} ({} eps)", files.len())
+        };
+        let entry = QueueHistoryEntry {
+            timestamp: now_unix_secs(),
+            show,
+            season,
+            files,
+            source: source.to_string(),
+        };
+        {
+            let mut st = self.state.lock().unwrap();
+            st.last_queued = Some(summary);
+            st.last_queued_at = Some(Instant::now());
+            st.queue_history.push_front(entry);
+            while st.queue_history.len() > MAX_QUEUE_HISTORY {
+                st.queue_history.pop_back();
+            }
+        }
+        self.tray_notify.notify_one();
     }
 
     pub fn snapshot(&self) -> BridgeSnapshot {
@@ -165,7 +230,9 @@ impl Bridge {
         BridgeSnapshot {
             plex_online: st.plex_online,
             current_playback,
+            active_sessions: st.active_sessions.clone(),
             last_queued: st.last_queued.clone(),
+            queue_history: st.queue_history.iter().cloned().collect(),
             recently_queued,
             ahead_count: cfg.ahead_count,
             watched_threshold: cfg.watched_threshold,
@@ -220,7 +287,6 @@ impl Bridge {
             let now = Instant::now();
             let mut tray_dirty = false;
 
-            // Track active playback for tray indicator
             if progress < 0.99 {
                 let prev_same = st.current_playback.as_ref().is_some_and(|p| {
                     p.show == session.show_title
@@ -284,7 +350,6 @@ impl Bridge {
 
         let qb = QBittorrentClient::new(cfg.qb_base_url(), &self.http);
 
-        // 1. Fetch qBittorrent torrents
         let torrents = qb.get_torrents().await?;
         let Some(target_torrent) = find_matching_torrent(&torrents, show_title, season_num) else {
             warn!(
@@ -298,10 +363,7 @@ impl Bridge {
         let tname = target_torrent.name.clone();
         info!("Matched torrent: '{}' ({})", tname, thash);
 
-        // 2. Fetch files in torrent
         let files = qb.get_torrent_files(&thash).await?;
-
-        // 3. Select upcoming episode files
         let selection = select_next_episode_files(&files, season_num, watched_ep, cfg.ahead_count);
 
         let targets = match selection {
@@ -333,7 +395,6 @@ impl Bridge {
             }
         };
 
-        // 4. Mark files priority=1 in qBittorrent and unpause torrent
         let indices: Vec<usize> = targets.iter().map(|(idx, _)| *idx).collect();
         qb.set_file_priority(&thash, &indices, 1).await?;
         qb.start_or_resume_torrent(&thash).await;
@@ -344,14 +405,7 @@ impl Bridge {
             ep_names.push(fname.clone());
         }
 
-        // 5. Update tray state & send notification
-        let summary = format!("{} S{:02} ({} eps)", show_title, season_num, ep_names.len());
-        {
-            let mut st = self.state.lock().unwrap();
-            st.last_queued = Some(summary);
-            st.last_queued_at = Some(Instant::now());
-        }
-        self.tray_notify.notify_one();
+        self.record_queue_event(show_title.to_string(), season_num, ep_names.clone(), "auto");
 
         let bullets = ep_names
             .iter()
@@ -359,7 +413,13 @@ impl Bridge {
             .collect::<Vec<_>>()
             .join("\n");
         let notif_msg = format!("📥 Baixando os próximos episódios:\n{bullets}");
-        send_notification(&cfg, &self.http, &format!("UziWatch: {show_title}"), &notif_msg).await;
+        send_notification(
+            &cfg,
+            &self.http,
+            &format!("UziWatch: {show_title}"),
+            &notif_msg,
+        )
+        .await;
 
         Ok(QueueOutcome::Queued {
             torrent_name: tname,
@@ -389,6 +449,7 @@ pub async fn poll_sessions_loop(bridge: Arc<Bridge>, mut shutdown_rx: watch::Rec
         match plex.get_active_sessions().await {
             Ok(sessions) => {
                 bridge.set_plex_online(true);
+                bridge.set_active_sessions(sessions.clone());
                 for s in sessions {
                     bridge.handle_session(s).await;
                 }

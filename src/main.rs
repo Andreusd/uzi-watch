@@ -1,13 +1,17 @@
 //! UziWatch — Native Rust Plex stream monitor, qBittorrent next-episode queue advancer,
-//! and GNOME D-Bus system tray daemon.
+//! LAN torrent WebApp, and GNOME D-Bus system tray daemon.
 
+mod auth;
 mod bridge;
 mod config;
 mod notifications;
 mod plex;
 mod qbittorrent;
+mod server;
+mod tls;
 mod tray;
 
+use auth::AuthManager;
 use bridge::{Bridge, poll_sessions_loop};
 use clap::{Parser, Subcommand};
 use config::{config_path, load_config};
@@ -16,18 +20,19 @@ use qbittorrent::{QBittorrentClient, QueueOutcome};
 use serde_json::json;
 use std::process::ExitCode;
 use std::sync::Arc;
+use tls::detect_lan_ip;
 use tokio::sync::watch;
-use tracing::info;
+use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
 #[command(
     name = "uziwatch",
     version,
-    about = "UziWatch — Plex stream monitor, qBittorrent next-episode queue advancer, and GNOME system tray daemon."
+    about = "UziWatch — Plex stream monitor, qBittorrent next-episode queue advancer, LAN torrent WebApp, and GNOME system tray daemon."
 )]
 struct Cli {
-    /// Output structured JSON (for status / check / queue commands)
+    /// Output structured JSON (for status / check / queue / pin commands)
     #[arg(long, global = true)]
     json: bool,
 
@@ -37,11 +42,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Run the UziWatch daemon (WebSocket listener, session poller, and system tray)
+    /// Run the UziWatch daemon (WebSocket listener, session poller, HTTPS WebApp, and system tray)
     Run {
         /// Disable the system tray indicator even if enabled in config.json
         #[arg(long)]
         no_tray: bool,
+        /// Disable the embedded HTTPS WebApp server even if enabled in config.json
+        #[arg(long)]
+        no_web: bool,
     },
     /// Show current Plex playback sessions and qBittorrent status
     Status,
@@ -56,6 +64,11 @@ enum Commands {
         /// Last watched episode number (e.g. 3 queues E04, E05...)
         episode: u32,
     },
+    /// Show the WebApp HTTPS URL and 6-digit pairing PIN
+    Pin,
+    /// Rotate the 6-digit pairing PIN and revoke all paired browser sessions
+    #[command(name = "reset-pin")]
+    ResetPin,
     /// Print path to config.json
     #[command(name = "config-path")]
     ConfigPath,
@@ -70,16 +83,30 @@ fn init_logging() {
         .init();
 }
 
-async fn run_daemon(no_tray: bool) -> ExitCode {
+async fn run_daemon(no_tray: bool, no_web: bool) -> ExitCode {
     init_logging();
 
-    let cfg = load_config();
+    let mut cfg = load_config();
+    if no_web {
+        cfg.web_enabled = false;
+    }
     let enable_tray = cfg.enable_tray && !no_tray;
+    let enable_web = cfg.web_enabled;
+
+    let auth = match AuthManager::load_or_create() {
+        Ok(a) => Arc::new(a),
+        Err(err) => {
+            error!("Failed initializing auth store: {}", err);
+            return ExitCode::FAILURE;
+        }
+    };
+
     info!(
-        "Starting UziWatch v{} (ahead_count={}, threshold={:.0}%, tray={})...",
+        "Starting UziWatch v{} (ahead_count={}, threshold={:.0}%, web={}, tray={})...",
         env!("CARGO_PKG_VERSION"),
         cfg.ahead_count,
         cfg.watched_threshold * 100.0,
+        enable_web,
         enable_tray
     );
 
@@ -88,9 +115,24 @@ async fn run_daemon(no_tray: bool) -> ExitCode {
 
     let poll_handle = tokio::spawn(poll_sessions_loop(bridge.clone(), shutdown_rx.clone()));
     let ws_handle = tokio::spawn(websocket_loop(bridge.clone(), shutdown_rx.clone()));
+
+    let web_handle = if enable_web {
+        let b = bridge.clone();
+        let a = auth.clone();
+        let rx = shutdown_rx.clone();
+        Some(tokio::spawn(async move {
+            if let Err(err) = server::run_web_server(b, a, rx).await {
+                error!("UziWatch WebApp server error: {}", err);
+            }
+        }))
+    } else {
+        None
+    };
+
     let tray_handle = if enable_tray {
         Some(tokio::spawn(tray::run_tray(
             bridge.clone(),
+            auth.clone(),
             shutdown_rx.clone(),
         )))
     } else {
@@ -119,12 +161,61 @@ async fn run_daemon(no_tray: bool) -> ExitCode {
     let _ = tokio::time::timeout(std::time::Duration::from_secs(3), async {
         let _ = poll_handle.await;
         let _ = ws_handle.await;
+        if let Some(wh) = web_handle {
+            let _ = wh.await;
+        }
         if let Some(th) = tray_handle {
             let _ = th.await;
         }
     })
     .await;
 
+    ExitCode::SUCCESS
+}
+
+fn cmd_pin(rotate: bool, as_json: bool) -> ExitCode {
+    let cfg = load_config();
+    let auth = match AuthManager::load_or_create() {
+        Ok(a) => a,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let pin = if rotate {
+        match auth.rotate() {
+            Ok(p) => p,
+            Err(err) => {
+                eprintln!("Error rotating PIN: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        auth.pin()
+    };
+
+    let ip = detect_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+    let url = format!("{}://{}:{}", cfg.web_scheme(), ip, cfg.web_port);
+
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "url": url,
+                "pin": pin,
+                "rotated": rotate,
+                "require_pin": cfg.web_require_pin,
+            }))
+            .unwrap()
+        );
+    } else {
+        if rotate {
+            println!("Pairing PIN rotated (previous browser sessions revoked).");
+        }
+        println!("WebApp URL: {url}");
+        println!("Pairing PIN: {pin}");
+    }
     ExitCode::SUCCESS
 }
 
@@ -135,9 +226,13 @@ async fn cmd_status(as_json: bool) -> ExitCode {
     let qb = QBittorrentClient::new(cfg.qb_base_url(), bridge.http());
 
     let (plex_res, qb_res) = tokio::join!(plex.get_active_sessions(), qb.get_torrents());
+    let ip = detect_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+    let web_url = format!("{}://{}:{}", cfg.web_scheme(), ip, cfg.web_port);
 
     if as_json {
         let out = json!({
+            "web_url": web_url,
+            "web_enabled": cfg.web_enabled,
             "plex_url": cfg.plex_base_url(),
             "plex_online": plex_res.is_ok(),
             "plex_error": plex_res.as_ref().err(),
@@ -153,6 +248,11 @@ async fn cmd_status(as_json: bool) -> ExitCode {
     } else {
         println!("UziWatch v{}", env!("CARGO_PKG_VERSION"));
         println!("  Config:       {}", config_path().display());
+        println!(
+            "  WebApp:       {} ({})",
+            web_url,
+            if cfg.web_enabled { "enabled" } else { "disabled" }
+        );
         println!(
             "  Settings:     ahead={} eps | threshold={:.0}% | poll={}s",
             cfg.ahead_count,
@@ -322,8 +422,8 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
 
     match cli.command {
-        None => run_daemon(false).await,
-        Some(Commands::Run { no_tray }) => run_daemon(no_tray).await,
+        None => run_daemon(false, false).await,
+        Some(Commands::Run { no_tray, no_web }) => run_daemon(no_tray, no_web).await,
         Some(Commands::Status) => cmd_status(cli.json).await,
         Some(Commands::Check) => cmd_check(cli.json).await,
         Some(Commands::Queue {
@@ -331,6 +431,8 @@ async fn main() -> ExitCode {
             season,
             episode,
         }) => cmd_queue(show, season, episode, cli.json).await,
+        Some(Commands::Pin) => cmd_pin(false, cli.json),
+        Some(Commands::ResetPin) => cmd_pin(true, cli.json),
         Some(Commands::ConfigPath) => {
             println!("{}", config_path().display());
             ExitCode::SUCCESS

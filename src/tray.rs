@@ -1,7 +1,10 @@
 //! Native Linux system tray indicator (StatusNotifierItem + DBusMenu) in pure Rust via `zbus`.
 
+use crate::auth::AuthManager;
 use crate::bridge::{Bridge, BridgeSnapshot};
 use crate::config::{config_path, icons_dir, load_config, project_root};
+use crate::notifications::send_notification;
+use crate::tls::detect_lan_ip;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::process::{Command, Stdio};
@@ -20,15 +23,21 @@ const ID_STATUS: i32 = 2;
 const ID_WATCHING: i32 = 3;
 const ID_QUEUED: i32 = 4;
 const ID_CONFIG: i32 = 5;
-const ID_SEPARATOR: i32 = 6;
-const ID_OPEN_PLEX: i32 = 7;
-const ID_VIEW_LOGS: i32 = 8;
-const ID_EDIT_CONFIG: i32 = 9;
-const ID_RESTART: i32 = 10;
-const ID_STOP: i32 = 11;
+const ID_SEP_WEB: i32 = 6;
+const ID_OPEN_WEB: i32 = 7;
+const ID_PAIR_PIN: i32 = 8;
+const ID_RESET_PIN: i32 = 9;
+const ID_SEP_ACTIONS: i32 = 10;
+const ID_OPEN_PLEX: i32 = 11;
+const ID_VIEW_LOGS: i32 = 12;
+const ID_EDIT_CONFIG: i32 = 13;
+const ID_RESTART: i32 = 14;
+const ID_STOP: i32 = 15;
 
 #[derive(Clone, Debug)]
 enum TrayAction {
+    OpenWeb,
+    ResetPin,
     OpenPlex,
     ViewLogs,
     EditConfig,
@@ -51,6 +60,8 @@ struct MenuSignature {
     last_queued: Option<String>,
     ahead_count: usize,
     threshold_pct: i32,
+    web_enabled: bool,
+    pin: String,
 }
 
 struct TrayShared {
@@ -62,10 +73,17 @@ struct TrayShared {
     menu_items: Vec<MenuItemSpec>,
     callbacks: HashMap<i32, TrayAction>,
     plex_web_url: String,
+    uziwatch_web_url: String,
 }
 
 impl TrayShared {
-    fn new(snap: &BridgeSnapshot, icons_dir: String) -> Self {
+    fn new(
+        snap: &BridgeSnapshot,
+        icons_dir: String,
+        web_enabled: bool,
+        uziwatch_web_url: String,
+        pin: &str,
+    ) -> Self {
         let mut s = Self {
             icon_name: "uziwatch".to_string(),
             title: "UziWatch: Active".to_string(),
@@ -75,12 +93,13 @@ impl TrayShared {
             menu_items: Vec::new(),
             callbacks: HashMap::new(),
             plex_web_url: snap.plex_web_url.clone(),
+            uziwatch_web_url,
         };
-        s.rebuild_menu(snap);
+        s.rebuild_menu(snap, web_enabled, pin);
         s
     }
 
-    fn rebuild_menu(&mut self, snap: &BridgeSnapshot) {
+    fn rebuild_menu(&mut self, snap: &BridgeSnapshot, web_enabled: bool, pin: &str) {
         let mut items: Vec<MenuItemSpec> = Vec::new();
         let mut callbacks: HashMap<i32, TrayAction> = HashMap::new();
 
@@ -104,7 +123,7 @@ impl TrayShared {
         add(
             ID_HEADER,
             false,
-            "🎬 UziWatch - Plex Monitoring".to_string(),
+            "🎬 UziWatch - Plex & Torrents".to_string(),
             false,
             None,
         );
@@ -163,14 +182,41 @@ impl TrayShared {
             None,
         );
 
-        // Separator
-        add(ID_SEPARATOR, true, String::new(), true, None);
+        // 3. WebApp section
+        if web_enabled {
+            add(ID_SEP_WEB, true, String::new(), true, None);
+            add(
+                ID_OPEN_WEB,
+                false,
+                "🌐 Open UziWatch Web".to_string(),
+                true,
+                Some(TrayAction::OpenWeb),
+            );
+            if !pin.is_empty() {
+                add(
+                    ID_PAIR_PIN,
+                    false,
+                    format!("    🔑 Pairing PIN: {pin}"),
+                    false,
+                    None,
+                );
+                add(
+                    ID_RESET_PIN,
+                    false,
+                    "♻️ Reset Pairing PIN".to_string(),
+                    true,
+                    Some(TrayAction::ResetPin),
+                );
+            }
+        }
 
-        // 3. Actions
+        add(ID_SEP_ACTIONS, true, String::new(), true, None);
+
+        // 4. Actions
         add(
             ID_OPEN_PLEX,
             false,
-            "🌐 Open Plex in Browser".to_string(),
+            "🎬 Open Plex in Browser".to_string(),
             true,
             Some(TrayAction::OpenPlex),
         );
@@ -289,7 +335,7 @@ impl StatusNotifierItem {
     }
 
     fn activate(&self, _x: i32, _y: i32) {
-        let _ = self.action_tx.send(TrayAction::ViewLogs);
+        let _ = self.action_tx.send(TrayAction::OpenWeb);
     }
 
     fn secondary_activate(&self, _x: i32, _y: i32) {}
@@ -443,7 +489,7 @@ fn pick_icon_and_title(snap: &BridgeSnapshot) -> (&'static str, String) {
     ("uziwatch", "UziWatch: Active".to_string())
 }
 
-fn signature_for(snap: &BridgeSnapshot) -> MenuSignature {
+fn signature_for(snap: &BridgeSnapshot, web_enabled: bool, pin: &str) -> MenuSignature {
     MenuSignature {
         plex_online: snap.plex_online,
         watching: snap.current_playback.as_ref().map(|p| {
@@ -457,6 +503,8 @@ fn signature_for(snap: &BridgeSnapshot) -> MenuSignature {
         last_queued: snap.last_queued.clone(),
         ahead_count: snap.ahead_count,
         threshold_pct: (snap.watched_threshold * 100.0).round() as i32,
+        web_enabled,
+        pin: pin.to_string(),
     }
 }
 
@@ -499,8 +547,8 @@ fn which_in_path(bin: &str) -> bool {
     false
 }
 
-fn open_plex_browser(url: &str) {
-    info!("Opening Plex Web in browser: {}", url);
+fn open_url_in_browser(url: &str) {
+    info!("Opening URL in browser: {}", url);
     for (bin, args) in [("xdg-open", vec![url]), ("gio", vec!["open", url])] {
         if which_in_path(bin)
             && Command::new(bin)
@@ -549,20 +597,39 @@ fn open_config_file() {
     }
 }
 
+fn build_web_url(bridge: &Bridge) -> (bool, String) {
+    let cfg = bridge.config();
+    let host = detect_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+    (
+        cfg.web_enabled,
+        format!("{}://{}:{}", cfg.web_scheme(), host, cfg.web_port),
+    )
+}
+
 async fn sync_tray_state(
     conn: &Connection,
     shared: &Arc<StdMutex<TrayShared>>,
     bridge: &Bridge,
+    auth: &AuthManager,
     last_sig: &mut Option<MenuSignature>,
     force_menu: bool,
 ) {
     let snap = bridge.snapshot();
+    let cfg = bridge.config();
+    let (web_enabled, web_url) = build_web_url(bridge);
+    let pin = if web_enabled && cfg.web_require_pin {
+        auth.pin()
+    } else {
+        String::new()
+    };
+
     let (new_icon, new_title) = pick_icon_and_title(&snap);
-    let sig = signature_for(&snap);
+    let sig = signature_for(&snap, web_enabled, &pin);
     let menu_changed = force_menu || last_sig.as_ref() != Some(&sig);
 
     let (icon_changed, title_changed, new_rev) = {
         let mut g = shared.lock().unwrap();
+        g.uziwatch_web_url = web_url;
         let ic = g.icon_name != new_icon;
         let tc = g.title != new_title;
         if ic {
@@ -572,7 +639,7 @@ async fn sync_tray_state(
             g.title = new_title;
         }
         let rev = if menu_changed {
-            g.rebuild_menu(&snap);
+            g.rebuild_menu(&snap, web_enabled, &pin);
             g.revision = g.revision.wrapping_add(1).max(1);
             Some(g.revision)
         } else {
@@ -610,7 +677,11 @@ async fn sync_tray_state(
     }
 }
 
-pub async fn run_tray(bridge: Arc<Bridge>, mut shutdown_rx: watch::Receiver<bool>) {
+pub async fn run_tray(
+    bridge: Arc<Bridge>,
+    auth: Arc<AuthManager>,
+    mut shutdown_rx: watch::Receiver<bool>,
+) {
     if !has_graphical_session() {
         info!("No graphical session detected; skipping system tray.");
         return;
@@ -625,9 +696,20 @@ pub async fn run_tray(bridge: Arc<Bridge>, mut shutdown_rx: watch::Receiver<bool
     }
 
     let initial_snap = bridge.snapshot();
+    let cfg = bridge.config();
+    let (web_enabled, web_url) = build_web_url(&bridge);
+    let pin = if web_enabled && cfg.web_require_pin {
+        auth.pin()
+    } else {
+        String::new()
+    };
+
     let shared = Arc::new(StdMutex::new(TrayShared::new(
         &initial_snap,
         icons_path.to_string_lossy().to_string(),
+        web_enabled,
+        web_url,
+        &pin,
     )));
 
     let (action_tx, mut action_rx) = mpsc::unbounded_channel::<TrayAction>();
@@ -672,7 +754,7 @@ pub async fn run_tray(bridge: Arc<Bridge>, mut shutdown_rx: watch::Receiver<bool
 
     let tray_notify = bridge.tray_notify();
     let mut last_sig: Option<MenuSignature> = None;
-    sync_tray_state(&session_conn, &shared, &bridge, &mut last_sig, true).await;
+    sync_tray_state(&session_conn, &shared, &bridge, &auth, &mut last_sig, true).await;
 
     // Watch StatusNotifierWatcher restarts (e.g. GNOME Shell restart / unlock)
     {
@@ -719,16 +801,36 @@ pub async fn run_tray(bridge: Arc<Bridge>, mut shutdown_rx: watch::Receiver<bool
                 break;
             }
             _ = tray_notify.notified() => {
-                sync_tray_state(&session_conn, &shared, &bridge, &mut last_sig, false).await;
+                sync_tray_state(&session_conn, &shared, &bridge, &auth, &mut last_sig, false).await;
             }
             _ = periodic.tick() => {
-                sync_tray_state(&session_conn, &shared, &bridge, &mut last_sig, false).await;
+                sync_tray_state(&session_conn, &shared, &bridge, &auth, &mut last_sig, false).await;
             }
             Some(action) = action_rx.recv() => {
                 match action {
+                    TrayAction::OpenWeb => {
+                        let url = shared.lock().unwrap().uziwatch_web_url.clone();
+                        open_url_in_browser(&url);
+                    }
+                    TrayAction::ResetPin => {
+                        match auth.rotate() {
+                            Ok(new_pin) => {
+                                info!("Rotated UziWatch pairing PIN via tray.");
+                                let cfg_n = bridge.config();
+                                send_notification(
+                                    &cfg_n,
+                                    bridge.http(),
+                                    "UziWatch: Novo PIN",
+                                    &format!("🔑 Novo PIN de pareamento: {new_pin}\nTodas as sessões anteriores foram encerradas."),
+                                ).await;
+                                sync_tray_state(&session_conn, &shared, &bridge, &auth, &mut last_sig, true).await;
+                            }
+                            Err(err) => warn!("Failed rotating pairing PIN: {}", err),
+                        }
+                    }
                     TrayAction::OpenPlex => {
                         let url = shared.lock().unwrap().plex_web_url.clone();
-                        open_plex_browser(&url);
+                        open_url_in_browser(&url);
                     }
                     TrayAction::ViewLogs => open_terminal_logs(),
                     TrayAction::EditConfig => open_config_file(),
@@ -773,11 +875,13 @@ mod tests {
             } else {
                 None
             },
+            active_sessions: Vec::new(),
             last_queued: if queued {
                 Some("Dexter S01 (2 eps)".to_string())
             } else {
                 None
             },
+            queue_history: Vec::new(),
             recently_queued: false,
             ahead_count: 2,
             watched_threshold: 0.90,
@@ -788,7 +892,13 @@ mod tests {
     #[test]
     fn dbusmenu_ids_are_unique_and_serialize_cleanly() {
         let snap = sample_snapshot(true, true);
-        let shared = TrayShared::new(&snap, "/tmp".to_string());
+        let shared = TrayShared::new(
+            &snap,
+            "/tmp".to_string(),
+            true,
+            "https://127.0.0.1:8004".to_string(),
+            "123456",
+        );
 
         let ids: Vec<i32> = shared.menu_items.iter().map(|m| m.id).collect();
         let uniq: HashSet<i32> = ids.iter().copied().collect();

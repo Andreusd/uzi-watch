@@ -1,0 +1,1780 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <title>UziWatch</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #141923;
+      --surface-2: #1c2331;
+      --surface-3: #232c3d;
+      --border: #263042;
+      --text: #eef3fb;
+      --muted: #8b98b0;
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --accent: #3b8eff;
+      --accent-soft: rgba(59, 142, 255, 0.16);
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.16);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.16);
+      --purple: #a855f7;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overscroll-behavior: none;
+    }
+
+    button, input, select {
+      font-family: inherit;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    /* Top Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+      background: rgba(11, 14, 20, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.2px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--red);
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.65);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .dot.ok {
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.65);
+    }
+
+    .dot.warn {
+      background: var(--amber);
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .pill-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+
+    .pill-btn:active {
+      transform: scale(0.97);
+      background: var(--surface-2);
+    }
+
+    .pill-btn.primary {
+      background: var(--amber);
+      border-color: var(--amber);
+      color: #0b0e14;
+    }
+
+    .pill-btn.blue {
+      background: var(--accent-soft);
+      border-color: rgba(59, 142, 255, 0.45);
+      color: #93c5fd;
+    }
+
+    .pill-btn.green {
+      background: var(--green-soft);
+      border-color: rgba(34, 197, 94, 0.45);
+      color: #86efac;
+    }
+
+    .pill-btn.danger {
+      background: var(--red-soft);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+
+    .pill-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Main Content */
+    .main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      padding-bottom: 24px;
+    }
+
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .tab-pane.active {
+      display: flex;
+    }
+
+    /* Bottom Navigation */
+    .bottom-nav {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: rgba(20, 25, 35, 0.96);
+      border-top: 1px solid var(--border);
+      padding: 6px 8px max(8px, env(safe-area-inset-bottom));
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .nav-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 8px 6px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      cursor: pointer;
+    }
+
+    .nav-btn .ico {
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .nav-btn.active {
+      background: var(--amber-soft);
+      color: var(--amber);
+    }
+
+    /* Cards & Controls */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    @media (max-width: 600px) {
+      .stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .stat-val {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+    }
+
+    .stat-val.amber { color: var(--amber); }
+    .stat-val.green { color: var(--green); }
+    .stat-val.blue { color: var(--accent); }
+
+    .search-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .input {
+      flex: 1;
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 11px 13px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .input:focus {
+      border-color: var(--amber);
+    }
+
+    .select {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .chip.active {
+      background: var(--amber-soft);
+      border-color: rgba(245, 158, 11, 0.55);
+      color: var(--amber);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 650;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+    }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .badge.amber { background: var(--amber-soft); color: var(--amber); border-color: rgba(245, 158, 11, 0.35); }
+    .badge.blue { background: var(--accent-soft); color: #93c5fd; border-color: rgba(59, 142, 255, 0.35); }
+    .badge.green { background: var(--green-soft); color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+    .badge.red { background: var(--red-soft); color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+    .badge.purple { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.35); }
+
+    .meta-line {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .progress-track {
+      position: relative;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+
+    .progress-fill.done { background: var(--green); }
+    .progress-fill.amber { background: var(--amber); }
+    .progress-fill.paused { background: var(--muted); }
+
+    .threshold-mark {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #fff;
+      opacity: 0.7;
+    }
+
+    .card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      padding-top: 2px;
+    }
+
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 36px 16px;
+      font-size: 13px;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+    }
+
+    .search-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--amber-soft);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: #fde68a;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* Modals / Bottom Sheets */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 6, 10, 0.78);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 50;
+      padding: 12px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    @media (min-width: 680px) {
+      .modal-backdrop {
+        align-items: center;
+      }
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 640px;
+      max-height: 88dvh;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+
+    .modal-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .modal-title {
+      font-size: 15px;
+      font-weight: 700;
+      word-break: break-word;
+    }
+
+    .modal-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .modal-foot {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ep-row {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .ep-row.ignored {
+      opacity: 0.72;
+    }
+
+    .ep-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .ep-name {
+      font-size: 13px;
+      font-weight: 600;
+      word-break: break-word;
+      line-height: 1.3;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+
+    .toggle-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--amber);
+      cursor: pointer;
+    }
+
+    /* PIN Lock Screen */
+    .lock-screen {
+      position: fixed;
+      inset: 0;
+      background: var(--bg);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+
+    .lock-screen.open {
+      display: flex;
+    }
+
+    .lock-card {
+      width: 100%;
+      max-width: 360px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 26px 22px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      text-align: center;
+    }
+
+    .pin-input {
+      width: 100%;
+      text-align: center;
+      letter-spacing: 10px;
+      font-size: 28px;
+      font-weight: 700;
+      padding: 14px;
+      border-radius: 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      outline: none;
+    }
+
+    .pin-input:focus {
+      border-color: var(--amber);
+    }
+
+    .error-msg {
+      color: #fca5a5;
+      font-size: 12px;
+      min-height: 16px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(74px + env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(20px);
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 120;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .section-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(245, 158, 11, 0.3);
+      border-top-color: var(--amber);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+      display: inline-block;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PIN Lock Screen -->
+  <div id="lockScreen" class="lock-screen">
+    <div class="lock-card">
+      <img src="/icon.svg" alt="UziWatch" style="width:56px;height:56px;" />
+      <div>
+        <div style="font-size:20px;font-weight:750;">UziWatch</div>
+        <div id="lockHost" style="font-size:12px;color:var(--muted);margin-top:2px;">Digite o PIN de 6 dígitos</div>
+      </div>
+      <input id="pinInput" class="pin-input" type="password" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••" />
+      <div id="pinError" class="error-msg"></div>
+      <button id="pinSubmitBtn" class="pill-btn primary" style="width:100%;justify-content:center;padding:11px;font-size:14px;">Entrar</button>
+      <div style="font-size:11px;color:var(--muted);">Veja o PIN na tray do sistema ou via <code>uziwatch pin</code></div>
+    </div>
+  </div>
+
+  <div class="shell">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="/icon.svg" alt="UziWatch" class="brand-icon" />
+        <div style="min-width:0;">
+          <div class="brand-title">
+            UziWatch
+            <span id="statusDot" class="dot" title="Status dos serviços"></span>
+          </div>
+          <div id="headerSub" class="brand-sub">Conectando...</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="refreshBtn" class="pill-btn" title="Atualizar">↻</button>
+        <button id="logoutBtn" class="pill-btn" title="Bloquear" style="display:none;">🔒</button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="main">
+
+      <!-- TAB 1: BIBLIOTECA / TORRENTS -->
+      <section id="tab-library" class="tab-pane active">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Torrents</div>
+            <div id="statTotal" class="stat-val">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Baixando</div>
+            <div id="statActive" class="stat-val amber">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Velocidade</div>
+            <div id="statSpeed" class="stat-val blue">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Disco Livre</div>
+            <div id="statDisk" class="stat-val green">—</div>
+          </div>
+        </div>
+
+        <div class="search-row">
+          <input id="libFilterInput" class="input" type="search" placeholder="Filtrar torrents baixados..." />
+          <button id="openMagnetBtnLib" class="pill-btn primary">+ Magnet</button>
+        </div>
+
+        <div id="libChips" class="chips">
+          <button class="chip active" data-filter="all">Todos</button>
+          <button class="chip" data-filter="Shows">Shows</button>
+          <button class="chip" data-filter="Movies">Movies</button>
+          <button class="chip" data-filter="downloading">Baixando</button>
+          <button class="chip" data-filter="completed">Concluídos</button>
+        </div>
+
+        <div id="torrentsList" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </section>
+
+      <!-- TAB 2: BUSCAR TORRENTS -->
+      <section id="tab-search" class="tab-pane">
+        <form id="searchForm" class="search-row">
+          <input id="searchInput" class="input" type="search" placeholder="Ex: Dexter S08, Severance S02E01, Dune 1080p..." autocomplete="off" />
+          <button id="searchSubmitBtn" type="submit" class="pill-btn primary">Buscar</button>
+        </form>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div id="searchChips" class="chips">
+            <button class="chip active" data-sfilter="all">Todos</button>
+            <button class="chip" data-sfilter="season_pack">Season Pack</button>
+            <button class="chip" data-sfilter="single_episode">Episódio</button>
+            <button class="chip" data-sfilter="1080p">1080p</button>
+            <button class="chip" data-sfilter="HEVC">HEVC</button>
+            <button class="chip" data-sfilter="seeds5">≥5 Seeds</button>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <select id="searchSort" class="select">
+              <option value="score">Relevância</option>
+              <option value="seeders">Seeders</option>
+              <option value="size">Tamanho</option>
+            </select>
+            <button id="openMagnetBtnSearch" type="button" class="pill-btn">+ Magnet</button>
+          </div>
+        </div>
+
+        <div id="searchBanner" class="search-banner" style="display:none;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="spinner"></span>
+            <span id="searchBannerText">Buscando nos plugins do qBittorrent...</span>
+          </div>
+          <button id="stopSearchBtn" class="pill-btn danger" style="padding:4px 9px;">Parar</button>
+        </div>
+
+        <div id="searchResultsList" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="empty">
+            Digite o nome de uma série, temporada ou filme para buscar nos plugins do qBittorrent.<br/>
+            <span style="font-size:11px;display:inline-block;margin-top:6px;">Extensões suspeitas (.exe, .scr, .iso) são bloqueadas automaticamente.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PLEX & AUTOMAÇÃO -->
+      <section id="tab-plex" class="tab-pane">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Serviços Conectados</div>
+              <div id="servicesMeta" class="brand-sub" style="margin-top:3px;">Verificando...</div>
+            </div>
+            <a id="openPlexLink" href="#" target="_blank" rel="noopener" class="pill-btn primary" style="text-decoration:none;">🌐 Plex Web</a>
+          </div>
+          <div class="badges" id="serviceBadges"></div>
+        </div>
+
+        <div class="section-title">Reprodução Ativa no Plex</div>
+        <div id="plexSessionsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+
+        <div class="section-title">Histórico Recente de Enfileiramento</div>
+        <div id="queueHistoryList" style="display:flex;flex-direction:column;gap:8px;"></div>
+
+        <div class="section-title">Configurações do UziWatch</div>
+        <div class="card">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
+            <div class="field">
+              <label for="cfgAhead">Episódios à frente</label>
+              <input id="cfgAhead" class="input" type="number" min="1" max="10" value="2" />
+            </div>
+            <div class="field">
+              <label for="cfgThreshold">Threshold assistido (%)</label>
+              <input id="cfgThreshold" class="input" type="number" min="50" max="99" value="90" />
+            </div>
+            <div class="field">
+              <label for="cfgPoll">Intervalo polling (s)</label>
+              <input id="cfgPoll" class="input" type="number" min="3" max="60" value="8" />
+            </div>
+          </div>
+          <label class="toggle-row">
+            <span>Notificações desktop (<code>notify-send</code>)</span>
+            <input id="cfgNotify" type="checkbox" checked />
+          </label>
+          <div style="display:flex;justify-content:flex-end;">
+            <button id="saveSettingsBtn" class="pill-btn primary">💾 Salvar Configurações</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="library">
+        <span class="ico">📥</span>
+        <span>Biblioteca</span>
+      </button>
+      <button class="nav-btn" data-tab="search">
+        <span class="ico">🔍</span>
+        <span>Buscar</span>
+      </button>
+      <button class="nav-btn" data-tab="plex">
+        <span class="ico">📺</span>
+        <span>Plex</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal: Episodes Manager -->
+  <div id="episodesModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <div style="min-width:0;">
+          <div id="epModalTitle" class="modal-title">Episódios</div>
+          <div id="epModalSub" class="brand-sub">Carregando...</div>
+        </div>
+        <button class="pill-btn" onclick="closeModal('episodesModal')">✕</button>
+      </div>
+      <div style="padding:10px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div class="chips">
+          <button id="epFilterVideos" class="chip active" onclick="setEpFilter(true)">Vídeos</button>
+          <button id="epFilterAll" class="chip" onclick="setEpFilter(false)">Todos</button>
+        </div>
+        <button id="epQueueNextBtn" class="pill-btn primary">⚡ +Próximos</button>
+      </div>
+      <div id="epModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Smart Add Torrent -->
+  <div id="addModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <div class="modal-title" id="addModalTitle">Adicionar Torrent</div>
+        <button class="pill-btn" onclick="closeModal('addModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="addNamePreview" class="card-title" style="font-size:13px;color:#fde68a;"></div>
+        <div id="addUrlField" class="field" style="display:none;">
+          <label for="addUrlInput">Magnet Link ou URL .torrent</label>
+          <input id="addUrlInput" class="input" type="text" placeholder="magnet:?xt=urn:btih:..." />
+        </div>
+        <div class="field">
+          <label for="addCategory">Categoria</label>
+          <select id="addCategory" class="select" style="padding:10px 12px;font-size:14px;">
+            <option value="Shows">Shows</option>
+            <option value="Movies">Movies</option>
+            <option value="">Sem categoria</option>
+          </select>
+        </div>
+        <div id="addSavePathHint" style="font-size:11px;color:var(--muted);"></div>
+        <label class="toggle-row" id="smartPackRow">
+          <div>
+            <div style="font-weight:600;">Modo UziWatch (Season Pack)</div>
+            <div style="font-size:11px;color:var(--muted);">Baixa só os primeiros episódios e deixa o resto em espera (Priority 0)</div>
+          </div>
+          <input id="addSmartPack" type="checkbox" checked />
+        </label>
+        <div id="initialEpsRow" class="field">
+          <label for="addInitialEps">Quantos episódios baixar inicialmente?</label>
+          <input id="addInitialEps" class="input" type="number" min="1" max="10" value="2" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="pill-btn" onclick="closeModal('addModal')">Cancelar</button>
+        <button id="confirmAddBtn" class="pill-btn primary">📥 Adicionar Torrent</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirm Delete Torrent / Episode -->
+  <div id="confirmModal" class="modal-backdrop">
+    <div class="modal" style="max-width:440px;">
+      <div class="modal-head">
+        <div id="confirmTitle" class="modal-title">Confirmar Remoção</div>
+        <button class="pill-btn" onclick="closeModal('confirmModal')">✕</button>
+      </div>
+      <div id="confirmBody" class="modal-body" style="font-size:13px;line-height:1.5;color:var(--muted);"></div>
+      <div id="confirmFoot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const state = {
+      requirePin: true,
+      authed: false,
+      activeTab: 'library',
+      torrents: [],
+      categories: [],
+      disk: null,
+      overview: null,
+      libFilter: 'all',
+      libQuery: '',
+      searchId: null,
+      searchTimer: null,
+      searchStatus: 'Idle',
+      searchRawCount: 0,
+      searchResults: [],
+      searchFilter: 'all',
+      searchSort: 'score',
+      searchSuggestedCat: 'Shows',
+      epHash: null,
+      epTorrentName: '',
+      epFiles: [],
+      epOnlyVideos: true,
+      pendingAdd: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    function fmtBytes(bytes) {
+      if (!bytes || bytes <= 0) return '0 B';
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let i = 0;
+      let v = bytes;
+      while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+      return `${v.toFixed(i >= 2 ? 1 : 0)} ${units[i]}`;
+    }
+
+    function fmtSpeed(bps) {
+      if (!bps || bps <= 0) return '0 B/s';
+      return fmtBytes(bps) + '/s';
+    }
+
+    function fmtEta(sec) {
+      if (sec == null || sec < 0 || sec >= 8640000) return '';
+      if (sec < 60) return `${sec}s`;
+      const m = Math.floor(sec / 60);
+      if (m < 60) return `${m}m`;
+      const h = Math.floor(m / 60);
+      return `${h}h ${m % 60}m`;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    async function api(path, opts = {}) {
+      const headers = Object.assign({ 'Accept': 'application/json' }, opts.headers || {});
+      const token = localStorage.getItem('uziwatch_token');
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      if (opts.body && typeof opts.body !== 'string') {
+        headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(opts.body);
+      }
+      const resp = await fetch(path, { ...opts, headers, credentials: 'same-origin' });
+      const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
+      if (resp.status === 401 && path !== '/api/pair') {
+        state.authed = false;
+        showLockScreen();
+        throw new Error('Unauthorized');
+      }
+      if (!resp.ok || data.ok === false) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+      return data;
+    }
+
+    function showLockScreen() {
+      $('lockScreen').classList.add('open');
+      $('pinInput').value = '';
+      setTimeout(() => $('pinInput').focus(), 80);
+    }
+
+    function hideLockScreen() {
+      $('lockScreen').classList.remove('open');
+      $('pinError').textContent = '';
+    }
+
+    async function doPair() {
+      const pin = $('pinInput').value.trim();
+      if (pin.length !== 6) {
+        $('pinError').textContent = 'Digite os 6 dígitos do PIN.';
+        return;
+      }
+      $('pinSubmitBtn').disabled = true;
+      $('pinError').textContent = '';
+      try {
+        const res = await api('/api/pair', { method: 'POST', body: { pin } });
+        if (res.token) localStorage.setItem('uziwatch_token', res.token);
+        state.authed = true;
+        hideLockScreen();
+        $('logoutBtn').style.display = state.requirePin ? '' : 'none';
+        await refreshAll();
+      } catch (err) {
+        $('pinError').textContent = err.message || 'PIN inválido';
+        $('pinInput').value = '';
+        $('pinInput').focus();
+      } finally {
+        $('pinSubmitBtn').disabled = false;
+      }
+    }
+
+    function openModal(id) { $(id).classList.add('open'); }
+    function closeModal(id) { $(id).classList.remove('open'); }
+
+    // --- Tab switching ---
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab;
+        state.activeTab = tab;
+        document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === `tab-${tab}`));
+        if (tab === 'library') refreshTorrents();
+        if (tab === 'plex') refreshOverview();
+      });
+    });
+
+    // --- Library ---
+    function stateBadgeInfo(st) {
+      switch (st) {
+        case 'downloading':
+        case 'forcedDL':
+          return { label: 'Baixando', cls: 'blue', bar: '' };
+        case 'metaDL':
+        case 'allocating':
+        case 'checkingDL':
+        case 'checkingUP':
+          return { label: 'Preparando', cls: 'amber', bar: 'amber' };
+        case 'uploading':
+        case 'forcedUP':
+        case 'stalledUP':
+          return { label: 'Concluído', cls: 'green', bar: 'done' };
+        case 'pausedDL':
+        case 'stoppedDL':
+        case 'pausedUP':
+        case 'stoppedUP':
+          return { label: 'Pausado', cls: '', bar: 'paused' };
+        case 'stalledDL':
+          return { label: 'Aguardando', cls: 'amber', bar: 'amber' };
+        case 'error':
+        case 'missingFiles':
+          return { label: 'Erro', cls: 'red', bar: 'paused' };
+        default:
+          return { label: st || 'Ativo', cls: '', bar: '' };
+      }
+    }
+
+    function isPausedState(st) {
+      return ['pausedDL', 'stoppedDL', 'pausedUP', 'stoppedUP'].includes(st);
+    }
+
+    function isDownloadingState(st) {
+      return ['downloading', 'forcedDL', 'metaDL', 'allocating', 'stalledDL'].includes(st);
+    }
+
+    function renderTorrents() {
+      const listEl = $('torrentsList');
+      const total = state.torrents.length;
+      const dlCount = state.torrents.filter((t) => isDownloadingState(t.state)).length;
+      const totalDl = state.torrents.reduce((s, t) => s + (t.dlspeed || 0), 0);
+      const totalUl = state.torrents.reduce((s, t) => s + (t.upspeed || 0), 0);
+
+      $('statTotal').textContent = total;
+      $('statActive').textContent = dlCount;
+      $('statSpeed').textContent = `↓ ${fmtSpeed(totalDl)}`;
+      $('statSpeed').title = `Upload: ${fmtSpeed(totalUl)}`;
+      $('statDisk').textContent = state.disk ? fmtBytes(state.disk.avail) : '—';
+
+      const q = state.libQuery.trim().toLowerCase();
+      const filtered = state.torrents.filter((t) => {
+        if (q && !t.name.toLowerCase().includes(q)) return false;
+        if (state.libFilter === 'Shows' && t.category !== 'Shows') return false;
+        if (state.libFilter === 'Movies' && t.category !== 'Movies') return false;
+        if (state.libFilter === 'downloading' && !isDownloadingState(t.state)) return false;
+        if (state.libFilter === 'completed' && t.progress < 0.999) return false;
+        return true;
+      });
+
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="empty">Nenhum torrent encontrado com este filtro.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((t) => {
+        const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+        const st = stateBadgeInfo(t.state);
+        const paused = isPausedState(t.state);
+        const eta = fmtEta(t.eta);
+        const sizeLabel = t.size > 0 ? fmtBytes(t.size) : fmtBytes(t.total_size);
+        const catBadge = t.category ? `<span class="badge amber">${esc(t.category)}</span>` : '';
+
+        return `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">${esc(t.name)}</div>
+              <div class="badges" style="flex-shrink:0;">
+                ${catBadge}
+                <span class="badge ${st.cls}">${esc(st.label)}</span>
+              </div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill ${st.bar}" style="width:${pct.toFixed(1)}%"></div>
+            </div>
+            <div class="meta-line">
+              <span><strong>${pct.toFixed(1)}%</strong> (${sizeLabel})</span>
+              ${t.dlspeed > 0 ? `<span style="color:#93c5fd;">↓ ${fmtSpeed(t.dlspeed)}</span>` : ''}
+              ${t.upspeed > 0 ? `<span style="color:#86efac;">↑ ${fmtSpeed(t.upspeed)}</span>` : ''}
+              ${eta ? `<span>⏱ ${eta}</span>` : ''}
+              <span>🌱 ${t.num_seeds ?? 0}</span>
+            </div>
+            <div class="card-actions">
+              <button class="pill-btn ${paused ? 'green' : ''}" onclick="toggleTorrent('${esc(t.hash)}', ${paused})">
+                ${paused ? '▶ Retomar' : '⏸ Pausar'}
+              </button>
+              <button class="pill-btn blue" onclick="openEpisodes('${esc(t.hash)}')">📂 Episódios</button>
+              <button class="pill-btn danger" onclick="askDeleteTorrent('${esc(t.hash)}')">🗑️ Remover</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function refreshTorrents() {
+      try {
+        const res = await api('/api/torrents');
+        state.torrents = res.torrents || [];
+        state.categories = res.categories || [];
+        state.disk = res.disk || null;
+        renderTorrents();
+      } catch (err) {
+        if (err.message !== 'Unauthorized') showToast(`Erro qBittorrent: ${err.message}`);
+      }
+    }
+
+    async function toggleTorrent(hash, paused) {
+      try {
+        await api(`/api/torrents/${encodeURIComponent(hash)}/${paused ? 'resume' : 'pause'}`, { method: 'POST' });
+        showToast(paused ? 'Torrent retomado' : 'Torrent pausado');
+        setTimeout(refreshTorrents, 400);
+      } catch (err) {
+        showToast(`Erro: ${err.message}`);
+      }
+    }
+
+    function askDeleteTorrent(hash) {
+      const t = state.torrents.find((x) => x.hash === hash);
+      if (!t) return;
+      $('confirmTitle').textContent = 'Remover Torrent';
+      $('confirmBody').innerHTML = `
+        <div style="color:var(--text);font-weight:600;margin-bottom:6px;word-break:break-word;">${esc(t.name)}</div>
+        <div>Tamanho: <strong>${fmtBytes(t.size || t.total_size)}</strong></div>
+        <div style="margin-top:8px;">Escolha se deseja manter os arquivos baixados ou apagar tudo do disco:</div>
+      `;
+      $('confirmFoot').innerHTML = `
+        <button class="pill-btn" onclick="closeModal('confirmModal')">Cancelar</button>
+        <button class="pill-btn blue" onclick="confirmDeleteTorrent('${esc(hash)}', false)">Só da lista</button>
+        <button class="pill-btn danger" onclick="confirmDeleteTorrent('${esc(hash)}', true)">Apagar + Arquivos</button>
+      `;
+      openModal('confirmModal');
+    }
+
+    async function confirmDeleteTorrent(hash, deleteFiles) {
+      closeModal('confirmModal');
+      try {
+        await api(`/api/torrents/${encodeURIComponent(hash)}/delete`, {
+          method: 'POST',
+          body: { delete_files: deleteFiles },
+        });
+        showToast(deleteFiles ? 'Torrent e arquivos removidos!' : 'Torrent removido da lista.');
+        setTimeout(refreshTorrents, 400);
+      } catch (err) {
+        showToast(`Erro ao remover: ${err.message}`);
+      }
+    }
+
+    // --- Episodes Modal ---
+    async function openEpisodes(hash) {
+      const t = state.torrents.find((x) => x.hash === hash);
+      state.epHash = hash;
+      state.epTorrentName = t ? t.name : hash;
+      $('epModalTitle').textContent = state.epTorrentName;
+      $('epModalSub').textContent = 'Carregando arquivos...';
+      $('epModalBody').innerHTML = '<div class="empty"><span class="spinner"></span> Carregando...</div>';
+      openModal('episodesModal');
+      await loadEpisodes();
+    }
+
+    async function loadEpisodes() {
+      if (!state.epHash) return;
+      try {
+        const res = await api(`/api/torrents/${encodeURIComponent(state.epHash)}/files`);
+        state.epFiles = res.files || [];
+        const videos = state.epFiles.filter((f) => f.is_video).length;
+        const active = state.epFiles.filter((f) => f.priority > 0).length;
+        $('epModalSub').textContent = `${state.epFiles.length} arquivos (${videos} vídeos · ${active} marcados)`;
+        renderEpisodes();
+      } catch (err) {
+        $('epModalBody').innerHTML = `<div class="empty">Erro ao carregar arquivos: ${esc(err.message)}</div>`;
+      }
+    }
+
+    function setEpFilter(onlyVideos) {
+      state.epOnlyVideos = onlyVideos;
+      $('epFilterVideos').classList.toggle('active', onlyVideos);
+      $('epFilterAll').classList.toggle('active', !onlyVideos);
+      renderEpisodes();
+    }
+
+    function renderEpisodes() {
+      const hasVideos = state.epFiles.some((f) => f.is_video);
+      const items = (state.epOnlyVideos && hasVideos)
+        ? state.epFiles.filter((f) => f.is_video)
+        : state.epFiles;
+
+      if (!items.length) {
+        $('epModalBody').innerHTML = '<div class="empty">Nenhum arquivo encontrado.</div>';
+        return;
+      }
+
+      $('epModalBody').innerHTML = items.map((f) => {
+        const pct = Math.min(100, Math.max(0, (f.progress || 0) * 100));
+        const epTag = (f.season != null && f.episode != null)
+          ? `S${String(f.season).padStart(2, '0')}E${String(f.episode).padStart(2, '0')}`
+          : (f.episode != null ? `E${String(f.episode).padStart(2, '0')}` : `#${f.index}`);
+
+        let statusBadge = '<span class="badge">Ignorado</span>';
+        let barCls = 'paused';
+        if (pct >= 99.9 && f.on_disk) {
+          statusBadge = '<span class="badge green">Baixado</span>';
+          barCls = 'done';
+        } else if (f.priority > 0) {
+          statusBadge = `<span class="badge blue">Baixando ${pct.toFixed(0)}%</span>`;
+          barCls = '';
+        }
+
+        const canCleanDisk = f.on_disk || pct > 0;
+        return `
+          <div class="ep-row ${f.priority === 0 ? 'ignored' : ''}">
+            <div class="ep-top">
+              <div class="ep-name">
+                <span class="badge amber" style="margin-right:6px;">${esc(epTag)}</span>
+                ${esc(f.basename)}
+              </div>
+              ${statusBadge}
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill ${barCls}" style="width:${pct.toFixed(1)}%"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-size:11px;color:var(--muted);">${fmtBytes(f.size)} · ${pct.toFixed(0)}%</span>
+              <div style="display:flex;gap:6px;">
+                ${f.priority === 0
+                  ? `<button class="pill-btn green" onclick="setFilePrio(${f.index}, 1)">⬇ Baixar</button>`
+                  : (pct < 99.9 ? `<button class="pill-btn" onclick="setFilePrio(${f.index}, 0)">⏸ Ignorar</button>` : '')
+                }
+                ${canCleanDisk
+                  ? `<button class="pill-btn danger" onclick="askDeleteEpisode(${f.index})">🗑️ Limpar disco</button>`
+                  : ''
+                }
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function setFilePrio(index, prio) {
+      try {
+        await api(`/api/torrents/${encodeURIComponent(state.epHash)}/files/prio`, {
+          method: 'POST',
+          body: { indices: [index], priority: prio },
+        });
+        showToast(prio > 0 ? 'Episódio marcado para download!' : 'Episódio marcado como ignorado.');
+        await loadEpisodes();
+        refreshTorrents();
+      } catch (err) {
+        showToast(`Erro: ${err.message}`);
+      }
+    }
+
+    function askDeleteEpisode(index) {
+      const f = state.epFiles.find((x) => x.index === index);
+      if (!f) return;
+      $('confirmTitle').textContent = 'Limpar Episódio do Disco';
+      $('confirmBody').innerHTML = `
+        <div style="color:var(--text);font-weight:600;margin-bottom:6px;word-break:break-word;">${esc(f.basename)}</div>
+        <div>Tamanho: <strong>${fmtBytes(f.size)}</strong></div>
+        <div style="margin-top:8px;">Isso vai definir o arquivo como <strong>Ignorado (Priority 0)</strong> no qBittorrent e apagar o arquivo do disco para liberar espaço, mantendo o resto da temporada.</div>
+      `;
+      $('confirmFoot').innerHTML = `
+        <button class="pill-btn" onclick="closeModal('confirmModal')">Cancelar</button>
+        <button class="pill-btn danger" onclick="confirmDeleteEpisode(${index})">🗑️ Apagar Episódio</button>
+      `;
+      openModal('confirmModal');
+    }
+
+    async function confirmDeleteEpisode(index) {
+      closeModal('confirmModal');
+      try {
+        const res = await api(`/api/torrents/${encodeURIComponent(state.epHash)}/files/delete`, {
+          method: 'POST',
+          body: { index, delete_from_disk: true },
+        });
+        showToast(res.deleted_from_disk ? `Removido do disco: ${res.filename}` : `Marcado como ignorado: ${res.filename}`);
+        await loadEpisodes();
+        refreshTorrents();
+      } catch (err) {
+        showToast(`Erro: ${err.message}`);
+      }
+    }
+
+    $('epQueueNextBtn').addEventListener('click', async () => {
+      if (!state.epHash) return;
+      $('epQueueNextBtn').disabled = true;
+      try {
+        const res = await api(`/api/torrents/${encodeURIComponent(state.epHash)}/next-episode`, {
+          method: 'POST',
+          body: {},
+        });
+        if (res.queued && res.queued.length) {
+          showToast(`Enfileirados ${res.queued.length} próximo(s) episódio(s)!`);
+        } else {
+          showToast(res.message || 'Nenhum episódio restante.');
+        }
+        await loadEpisodes();
+        refreshTorrents();
+      } catch (err) {
+        showToast(`Erro: ${err.message}`);
+      } finally {
+        $('epQueueNextBtn').disabled = false;
+      }
+    });
+
+    // --- Search ---
+    async function stopActiveSearch(silent = false) {
+      clearInterval(state.searchTimer);
+      state.searchTimer = null;
+      $('searchBanner').style.display = 'none';
+      if (state.searchId != null) {
+        const id = state.searchId;
+        state.searchId = null;
+        try {
+          await api(`/api/search/${id}`, { method: 'DELETE' });
+        } catch (_) {}
+        if (!silent) showToast('Busca interrompida.');
+      }
+    }
+
+    async function startSearch(query) {
+      await stopActiveSearch(true);
+      state.searchResults = [];
+      state.searchStatus = 'Running';
+      $('searchBanner').style.display = 'flex';
+      $('searchBannerText').textContent = `Buscando "${query}" nos plugins...`;
+      $('searchResultsList').innerHTML = '<div class="empty"><span class="spinner"></span> Consultando plugins do qBittorrent...</div>';
+
+      try {
+        const res = await api('/api/search/start', {
+          method: 'POST',
+          body: { query, plugins: 'all', category: 'all' },
+        });
+        state.searchId = res.id;
+        state.searchSuggestedCat = res.suggested_category || 'Shows';
+        let polls = 0;
+
+        const pollOnce = async () => {
+          if (state.searchId == null) return;
+          polls++;
+          try {
+            const data = await api(`/api/search/${state.searchId}`);
+            state.searchResults = data.results || [];
+            state.searchStatus = data.status || 'Running';
+            state.searchRawCount = data.total || 0;
+            renderSearchResults();
+            $('searchBannerText').textContent = `Buscando... ${state.searchResults.length} resultados seguros encontrados`;
+
+            if (state.searchStatus === 'Stopped' || polls >= 16) {
+              await stopActiveSearch(true);
+            }
+          } catch (err) {
+            await stopActiveSearch(true);
+            if (err.message !== 'Unauthorized') showToast(`Erro na busca: ${err.message}`);
+          }
+        };
+
+        setTimeout(pollOnce, 900);
+        state.searchTimer = setInterval(pollOnce, 1500);
+      } catch (err) {
+        $('searchBanner').style.display = 'none';
+        $('searchResultsList').innerHTML = `<div class="empty">Erro ao iniciar busca: ${esc(err.message)}</div>`;
+      }
+    }
+
+    function renderSearchResults() {
+      const listEl = $('searchResultsList');
+      let items = [...state.searchResults];
+
+      if (state.searchFilter === 'season_pack') items = items.filter((r) => r.kind === 'season_pack');
+      else if (state.searchFilter === 'single_episode') items = items.filter((r) => r.kind === 'single_episode');
+      else if (state.searchFilter === '1080p') items = items.filter((r) => r.tags.includes('1080p'));
+      else if (state.searchFilter === 'HEVC') items = items.filter((r) => r.tags.includes('HEVC'));
+      else if (state.searchFilter === 'seeds5') items = items.filter((r) => r.seeders >= 5);
+
+      if (state.searchSort === 'seeders') items.sort((a, b) => b.seeders - a.seeders);
+      else if (state.searchSort === 'size') items.sort((a, b) => b.size - a.size);
+      else items.sort((a, b) => b.score - a.score || b.seeders - a.seeders);
+
+      if (!items.length) {
+        listEl.innerHTML = state.searchId != null
+          ? '<div class="empty"><span class="spinner"></span> Aguardando resultados dos plugins...</div>'
+          : '<div class="empty">Nenhum resultado encontrado para este filtro.</div>';
+        return;
+      }
+
+      listEl.innerHTML = items.slice(0, 80).map((r, idx) => {
+        const kindBadge = r.kind === 'season_pack'
+          ? '<span class="badge amber">Season Pack</span>'
+          : (r.kind === 'single_episode' ? '<span class="badge blue">Episódio</span>' : '<span class="badge">Mídia</span>');
+        const seedCls = r.seeders >= 20 ? 'green' : (r.seeders >= 5 ? 'amber' : 'red');
+        const tagBadges = (r.tags || []).map((t) => `<span class="badge purple">${esc(t)}</span>`).join('');
+
+        return `
+          <div class="card">
+            <div class="card-title">${esc(r.name)}</div>
+            <div class="badges">
+              ${kindBadge}
+              <span class="badge ${seedCls}">🌱 ${r.seeders}</span>
+              <span class="badge">💾 ${fmtBytes(r.size)}</span>
+              ${tagBadges}
+              <span class="badge">${esc(r.tracker)}</span>
+            </div>
+            <div class="card-actions">
+              <button class="pill-btn primary" onclick="openAddFromSearch(${idx})">📥 Baixar</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      state._renderedSearchItems = items.slice(0, 80);
+    }
+
+    function updateAddModalHints() {
+      const cat = $('addCategory').value;
+      const smart = $('addSmartPack').checked;
+      const cfg = state.overview?.settings;
+      let path = '';
+      if (cat === 'Shows') path = cfg?.default_shows_path || '~/Documents/Torrent/Shows';
+      else if (cat === 'Movies') path = cfg?.default_movies_path || '~/Documents/Torrent/Movies';
+      $('addSavePathHint').textContent = path ? `Destino: ${path}` : 'Destino: pasta padrão do qBittorrent';
+      $('smartPackRow').style.display = cat === 'Movies' ? 'none' : 'flex';
+      $('initialEpsRow').style.display = (cat !== 'Movies' && smart) ? 'flex' : 'none';
+    }
+
+    function openAddFromSearch(idx) {
+      const item = (state._renderedSearchItems || [])[idx];
+      if (!item) return;
+      const ahead = state.overview?.settings?.ahead_count || 2;
+      state.pendingAdd = { url: item.url, name: item.name, kind: item.kind };
+      $('addModalTitle').textContent = 'Adicionar Torrent';
+      $('addNamePreview').style.display = '';
+      $('addNamePreview').textContent = item.name;
+      $('addUrlField').style.display = 'none';
+      const defaultCat = (item.kind === 'season_pack' || item.kind === 'single_episode')
+        ? 'Shows'
+        : state.searchSuggestedCat;
+      $('addCategory').value = defaultCat;
+      $('addSmartPack').checked = item.kind === 'season_pack';
+      $('addInitialEps').value = ahead;
+      updateAddModalHints();
+      openModal('addModal');
+    }
+
+    function openManualMagnetModal() {
+      const ahead = state.overview?.settings?.ahead_count || 2;
+      state.pendingAdd = null;
+      $('addModalTitle').textContent = 'Adicionar Magnet / URL';
+      $('addNamePreview').style.display = 'none';
+      $('addUrlField').style.display = 'flex';
+      $('addUrlInput').value = '';
+      $('addCategory').value = 'Shows';
+      $('addSmartPack').checked = false;
+      $('addInitialEps').value = ahead;
+      updateAddModalHints();
+      openModal('addModal');
+      setTimeout(() => $('addUrlInput').focus(), 80);
+    }
+
+    $('addCategory').addEventListener('change', updateAddModalHints);
+    $('addSmartPack').addEventListener('change', updateAddModalHints);
+    $('openMagnetBtnLib').addEventListener('click', openManualMagnetModal);
+    $('openMagnetBtnSearch').addEventListener('click', openManualMagnetModal);
+
+    $('confirmAddBtn').addEventListener('click', async () => {
+      const url = state.pendingAdd ? state.pendingAdd.url : $('addUrlInput').value.trim();
+      if (!url) {
+        showToast('Cole um Magnet link ou URL válida.');
+        return;
+      }
+      const category = $('addCategory').value;
+      const useSmart = category !== 'Movies' && $('addSmartPack').checked;
+      const initialEps = useSmart ? Math.max(1, parseInt($('addInitialEps').value, 10) || 2) : null;
+
+      $('confirmAddBtn').disabled = true;
+      try {
+        const res = await api('/api/torrents/add', {
+          method: 'POST',
+          body: {
+            url,
+            name: state.pendingAdd ? state.pendingAdd.name : null,
+            category,
+            initial_episodes: initialEps,
+          },
+        });
+        closeModal('addModal');
+        if (res.configuring_initial) {
+          showToast(`Adicionado! Configurando os primeiros ${initialEps} episódios...`);
+        } else if (res.already_exists) {
+          showToast('Este torrent já existe no qBittorrent.');
+        } else {
+          showToast('Torrent adicionado ao qBittorrent!');
+        }
+        setTimeout(refreshTorrents, 700);
+      } catch (err) {
+        showToast(`Erro ao adicionar: ${err.message}`);
+      } finally {
+        $('confirmAddBtn').disabled = false;
+      }
+    });
+
+    // --- Plex & Overview ---
+    async function refreshOverview() {
+      try {
+        const data = await api('/api/overview');
+        state.overview = data;
+
+        const plexOk = data.plex?.online;
+        const qbOk = data.qbittorrent?.online;
+        const dot = $('statusDot');
+        dot.className = 'dot ' + (plexOk && qbOk ? 'ok' : (plexOk || qbOk ? 'warn' : ''));
+
+        const activeCount = (data.plex?.sessions || []).length;
+        $('headerSub').textContent = activeCount > 0
+          ? `Assistindo agora (${activeCount} stream${activeCount > 1 ? 's' : ''})`
+          : (plexOk && qbOk ? 'Plex + qBittorrent Online' : 'Verifique conexão dos serviços');
+
+        $('openPlexLink').href = data.plex?.web_url || 'http://127.0.0.1:32400/web';
+        $('servicesMeta').textContent = `qBittorrent: ${data.qbittorrent?.torrent_count ?? 0} torrents · ↓ ${fmtSpeed(data.qbittorrent?.dlspeed)}`;
+        $('serviceBadges').innerHTML = `
+          <span class="badge ${plexOk ? 'green' : 'red'}">${plexOk ? '🟢 Plex Online' : '🔴 Plex Offline'}</span>
+          <span class="badge ${qbOk ? 'green' : 'red'}">${qbOk ? '🟢 qBittorrent Online' : '🔴 qBittorrent Offline'}</span>
+          ${data.disk ? `<span class="badge blue">💾 Livre: ${fmtBytes(data.disk.avail)}</span>` : ''}
+        `;
+
+        const threshPct = Math.round((data.settings?.watched_threshold ?? 0.9) * 100);
+        const sessions = data.plex?.sessions || [];
+        $('plexSessionsList').innerHTML = sessions.length
+          ? sessions.map((s) => {
+              const pct = s.duration > 0 ? Math.min(100, (s.view_offset / s.duration) * 100) : 0;
+              const title = s.media_type === 'episode'
+                ? `${s.show_title} — S${String(s.season).padStart(2, '0')}E${String(s.episode).padStart(2, '0')}`
+                : (s.episode_title || 'Reproduzindo');
+              return `
+                <div class="card">
+                  <div class="card-header">
+                    <div>
+                      <div class="card-title">📺 ${esc(title)}</div>
+                      ${s.episode_title && s.media_type === 'episode' ? `<div class="brand-sub">${esc(s.episode_title)}</div>` : ''}
+                    </div>
+                    <span class="badge amber">${pct.toFixed(0)}%</span>
+                  </div>
+                  <div class="progress-track">
+                    <div class="progress-fill amber" style="width:${pct.toFixed(1)}%"></div>
+                    <div class="threshold-mark" style="left:${threshPct}%" title="Threshold: ${threshPct}%"></div>
+                  </div>
+                  <div class="meta-line">
+                    <span>📱 ${esc(s.player_title || 'Player')}</span>
+                    <span>🎯 Próximos em ${threshPct}%</span>
+                  </div>
+                </div>
+              `;
+            }).join('')
+          : '<div class="empty">Nenhuma reprodução ativa no Plex no momento.</div>';
+
+        const hist = data.queue_history || [];
+        $('queueHistoryList').innerHTML = hist.length
+          ? hist.map((h) => {
+              const dt = new Date(h.timestamp * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+              const filesHtml = (h.files || []).map((f) => `<div style="font-size:12px;color:var(--muted);">• ${esc(f)}</div>`).join('');
+              return `
+                <div class="card">
+                  <div class="card-header">
+                    <div class="card-title">${esc(h.show)}${h.season > 0 ? ` S${String(h.season).padStart(2, '0')}` : ''}</div>
+                    <div class="badges">
+                      <span class="badge ${h.source === 'auto' ? 'green' : 'blue'}">${h.source === 'auto' ? 'Auto' : 'Manual'}</span>
+                      <span class="badge">${dt}</span>
+                    </div>
+                  </div>
+                  ${filesHtml}
+                </div>
+              `;
+            }).join('')
+          : '<div class="empty">Nenhum episódio enfileirado nesta sessão ainda.</div>';
+
+        if (data.settings) {
+          if (document.activeElement !== $('cfgAhead')) $('cfgAhead').value = data.settings.ahead_count;
+          if (document.activeElement !== $('cfgThreshold')) $('cfgThreshold').value = Math.round(data.settings.watched_threshold * 100);
+          if (document.activeElement !== $('cfgPoll')) $('cfgPoll').value = data.settings.poll_interval_sec;
+          $('cfgNotify').checked = !!data.settings.notify_desktop;
+        }
+      } catch (err) {
+        if (err.message !== 'Unauthorized') showToast(`Erro status: ${err.message}`);
+      }
+    }
+
+    $('saveSettingsBtn').addEventListener('click', async () => {
+      const ahead_count = parseInt($('cfgAhead').value, 10) || 2;
+      const threshPct = parseInt($('cfgThreshold').value, 10) || 90;
+      const poll_interval_sec = parseInt($('cfgPoll').value, 10) || 8;
+      const notify_desktop = $('cfgNotify').checked;
+      $('saveSettingsBtn').disabled = true;
+      try {
+        await api('/api/settings', {
+          method: 'POST',
+          body: {
+            ahead_count,
+            watched_threshold: threshPct / 100.0,
+            poll_interval_sec,
+            notify_desktop,
+          },
+        });
+        showToast('Configurações salvas!');
+        refreshOverview();
+      } catch (err) {
+        showToast(`Erro ao salvar: ${err.message}`);
+      } finally {
+        $('saveSettingsBtn').disabled = false;
+      }
+    });
+
+    // --- Event Listeners ---
+    $('pinSubmitBtn').addEventListener('click', doPair);
+    $('pinInput').addEventListener('input', () => {
+      $('pinInput').value = $('pinInput').value.replace(/\D/g, '').slice(0, 6);
+      if ($('pinInput').value.length === 6) doPair();
+    });
+    $('pinInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doPair(); });
+
+    $('logoutBtn').addEventListener('click', async () => {
+      localStorage.removeItem('uziwatch_token');
+      await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+      state.authed = false;
+      showLockScreen();
+    });
+
+    $('refreshBtn').addEventListener('click', () => refreshAll(true));
+
+    $('libFilterInput').addEventListener('input', (e) => {
+      state.libQuery = e.target.value;
+      renderTorrents();
+    });
+
+    $('libChips').addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip');
+      if (!btn) return;
+      state.libFilter = btn.dataset.filter;
+      $('libChips').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === btn));
+      renderTorrents();
+    });
+
+    $('searchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = $('searchInput').value.trim();
+      if (q) startSearch(q);
+    });
+
+    $('stopSearchBtn').addEventListener('click', () => stopActiveSearch(false));
+
+    $('searchChips').addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip');
+      if (!btn) return;
+      state.searchFilter = btn.dataset.sfilter;
+      $('searchChips').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === btn));
+      renderSearchResults();
+    });
+
+    $('searchSort').addEventListener('change', (e) => {
+      state.searchSort = e.target.value;
+      renderSearchResults();
+    });
+
+    document.querySelectorAll('.modal-backdrop').forEach((bg) => {
+      bg.addEventListener('click', (e) => {
+        if (e.target === bg) bg.classList.remove('open');
+      });
+    });
+
+    async function refreshAll(showFeedback = false) {
+      if (!state.authed) return;
+      await Promise.all([refreshTorrents(), refreshOverview()]);
+      if (showFeedback) showToast('Atualizado');
+    }
+
+    async function boot() {
+      try {
+        const info = await fetch('/api/info').then((r) => r.json());
+        state.requirePin = !!info.require_pin;
+        if (info.hostname) $('lockHost').textContent = `${info.hostname} · Digite o PIN de 6 dígitos`;
+        $('logoutBtn').style.display = state.requirePin ? '' : 'none';
+      } catch (_) {}
+
+      try {
+        await api('/api/auth/check');
+        state.authed = true;
+        hideLockScreen();
+        await refreshAll();
+      } catch (_) {
+        showLockScreen();
+      }
+
+      setInterval(() => {
+        if (!state.authed || document.hidden) return;
+        if (state.activeTab === 'library') refreshTorrents();
+        if (state.activeTab === 'plex') refreshOverview();
+      }, 5000);
+    }
+
+    boot();
+  </script>
+</body>
+</html>
