@@ -7,6 +7,7 @@ use crate::notifications::send_notification;
 use crate::tls::detect_lan_ip;
 use futures_util::StreamExt;
 use std::collections::HashMap;
+use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -23,24 +24,28 @@ const ID_STATUS: i32 = 2;
 const ID_WATCHING: i32 = 3;
 const ID_QUEUED: i32 = 4;
 const ID_CONFIG: i32 = 5;
-const ID_SEP_WEB: i32 = 6;
-const ID_OPEN_WEB: i32 = 7;
-const ID_PAIR_PIN: i32 = 8;
-const ID_RESET_PIN: i32 = 9;
-const ID_SEP_ACTIONS: i32 = 10;
-const ID_OPEN_PLEX: i32 = 11;
-const ID_VIEW_LOGS: i32 = 12;
-const ID_EDIT_CONFIG: i32 = 13;
-const ID_RESTART: i32 = 14;
-const ID_STOP: i32 = 15;
+const ID_SEP_APP: i32 = 6;
+const ID_OPEN_PLEX: i32 = 7;
+const ID_SEP_WEB: i32 = 8;
+const ID_OPEN_WEB: i32 = 9;
+const ID_PAIR_PIN: i32 = 10;
+const ID_RESET_PIN: i32 = 11;
+const ID_SEP_ACTIONS: i32 = 12;
+const ID_VIEW_LOGS: i32 = 13;
+const ID_EDIT_CONFIG: i32 = 14;
+const ID_AUTOSTART: i32 = 15;
+const ID_RESTART: i32 = 16;
+const ID_STOP: i32 = 17;
 
 #[derive(Clone, Debug)]
 enum TrayAction {
     OpenWeb,
+    CopyPin,
     ResetPin,
     OpenPlex,
     ViewLogs,
     EditConfig,
+    ToggleAutostart,
     RestartService,
     StopService,
 }
@@ -51,6 +56,7 @@ struct MenuItemSpec {
     is_separator: bool,
     label: String,
     enabled: bool,
+    toggle_checked: Option<bool>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -62,6 +68,7 @@ struct MenuSignature {
     threshold_pct: i32,
     web_enabled: bool,
     pin: String,
+    autostart_enabled: bool,
 }
 
 struct TrayShared {
@@ -70,6 +77,8 @@ struct TrayShared {
     status: String,
     icons_dir: String,
     revision: u32,
+    autostart_enabled: bool,
+    current_pin: String,
     menu_items: Vec<MenuItemSpec>,
     callbacks: HashMap<i32, TrayAction>,
     plex_web_url: String,
@@ -90,6 +99,8 @@ impl TrayShared {
             status: "Active".to_string(),
             icons_dir,
             revision: 1,
+            autostart_enabled: is_linux_autostart_enabled(),
+            current_pin: pin.to_string(),
             menu_items: Vec::new(),
             callbacks: HashMap::new(),
             plex_web_url: snap.plex_web_url.clone(),
@@ -100,6 +111,7 @@ impl TrayShared {
     }
 
     fn rebuild_menu(&mut self, snap: &BridgeSnapshot, web_enabled: bool, pin: &str) {
+        self.current_pin = pin.to_string();
         let mut items: Vec<MenuItemSpec> = Vec::new();
         let mut callbacks: HashMap<i32, TrayAction> = HashMap::new();
 
@@ -116,6 +128,7 @@ impl TrayShared {
                 is_separator,
                 label,
                 enabled,
+                toggle_checked: None,
             });
         };
 
@@ -182,7 +195,17 @@ impl TrayShared {
             None,
         );
 
-        // 3. WebApp section
+        // 3. App actions
+        add(ID_SEP_APP, true, String::new(), true, None);
+        add(
+            ID_OPEN_PLEX,
+            false,
+            "🎬 Open Plex in Browser".to_string(),
+            true,
+            Some(TrayAction::OpenPlex),
+        );
+
+        // 4. WebApp & Pairing section
         if web_enabled {
             add(ID_SEP_WEB, true, String::new(), true, None);
             add(
@@ -196,9 +219,9 @@ impl TrayShared {
                 add(
                     ID_PAIR_PIN,
                     false,
-                    format!("    🔑 Pairing PIN: {pin}"),
-                    false,
-                    None,
+                    format!("🔑 Pairing PIN: {pin} (Copy)"),
+                    true,
+                    Some(TrayAction::CopyPin),
                 );
                 add(
                     ID_RESET_PIN,
@@ -212,14 +235,7 @@ impl TrayShared {
 
         add(ID_SEP_ACTIONS, true, String::new(), true, None);
 
-        // 4. Actions
-        add(
-            ID_OPEN_PLEX,
-            false,
-            "🎬 Open Plex in Browser".to_string(),
-            true,
-            Some(TrayAction::OpenPlex),
-        );
+        // 5. Utility & Service actions
         add(
             ID_VIEW_LOGS,
             false,
@@ -235,6 +251,13 @@ impl TrayShared {
             Some(TrayAction::EditConfig),
         );
         add(
+            ID_AUTOSTART,
+            false,
+            "🚀 Start with Linux".to_string(),
+            true,
+            Some(TrayAction::ToggleAutostart),
+        );
+        add(
             ID_RESTART,
             false,
             "🔄 Restart Service".to_string(),
@@ -248,6 +271,9 @@ impl TrayShared {
             true,
             Some(TrayAction::StopService),
         );
+        if let Some(it) = items.iter_mut().find(|m| m.id == ID_AUTOSTART) {
+            it.toggle_checked = Some(self.autostart_enabled);
+        }
 
         self.menu_items = items;
         self.callbacks = callbacks;
@@ -269,6 +295,16 @@ fn item_props_map(spec: &MenuItemSpec) -> HashMap<String, OwnedValue> {
         );
         map.insert("enabled".to_string(), OwnedValue::from(spec.enabled));
         map.insert("visible".to_string(), OwnedValue::from(true));
+        if let Some(checked) = spec.toggle_checked {
+            map.insert(
+                "toggle-type".to_string(),
+                OwnedValue::from(Str::from("checkmark")),
+            );
+            map.insert(
+                "toggle-state".to_string(),
+                OwnedValue::from(if checked { 1i32 } else { 0i32 }),
+            );
+        }
     }
     map
 }
@@ -442,7 +478,19 @@ impl DBusMenu {
         OwnedValue::from(Str::from(""))
     }
 
-    fn about_to_show(&self, _id: i32) -> bool {
+    fn about_to_show(&self, id: i32) -> bool {
+        if id == 0 {
+            let live = is_linux_autostart_enabled();
+            let mut guard = self.shared.lock().unwrap();
+            if guard.autostart_enabled != live {
+                guard.autostart_enabled = live;
+                if let Some(item) = guard.menu_items.iter_mut().find(|m| m.id == ID_AUTOSTART) {
+                    item.toggle_checked = Some(live);
+                }
+                guard.revision = guard.revision.wrapping_add(1).max(1);
+                return true;
+            }
+        }
         false
     }
 
@@ -464,6 +512,65 @@ impl DBusMenu {
 }
 
 // --- Tray Helpers ---
+
+fn is_linux_autostart_enabled() -> bool {
+    Command::new("systemctl")
+        .args(["--user", "is-enabled", "uziwatch.service"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+fn set_linux_autostart(enable: bool) -> bool {
+    let action = if enable { "enable" } else { "disable" };
+    let _ = Command::new("systemctl")
+        .args(["--user", action, "uziwatch.service"])
+        .status();
+    is_linux_autostart_enabled()
+}
+
+fn copy_to_clipboard(text: &str) -> bool {
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+    for (bin, args) in candidates {
+        if let Ok(mut child) = Command::new(bin)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                if stdin.write_all(text.as_bytes()).is_ok() {
+                    drop(stdin);
+                    if child.wait().map(|s| s.success()).unwrap_or(false) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn notify_clipboard_pin(pin: &str) {
+    let _ = Command::new("notify-send")
+        .args([
+            "-a",
+            "UziWatch",
+            "-i",
+            "uziwatch",
+            "UziWatch Pairing PIN",
+            &format!("PIN {pin} copied to clipboard"),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
 
 fn pick_icon_and_title(snap: &BridgeSnapshot) -> (&'static str, String) {
     if snap.recently_queued {
@@ -489,7 +596,12 @@ fn pick_icon_and_title(snap: &BridgeSnapshot) -> (&'static str, String) {
     ("uziwatch", "UziWatch: Active".to_string())
 }
 
-fn signature_for(snap: &BridgeSnapshot, web_enabled: bool, pin: &str) -> MenuSignature {
+fn signature_for(
+    snap: &BridgeSnapshot,
+    web_enabled: bool,
+    pin: &str,
+    autostart_enabled: bool,
+) -> MenuSignature {
     MenuSignature {
         plex_online: snap.plex_online,
         watching: snap.current_playback.as_ref().map(|p| {
@@ -505,6 +617,7 @@ fn signature_for(snap: &BridgeSnapshot, web_enabled: bool, pin: &str) -> MenuSig
         threshold_pct: (snap.watched_threshold * 100.0).round() as i32,
         web_enabled,
         pin: pin.to_string(),
+        autostart_enabled,
     }
 }
 
@@ -624,12 +737,14 @@ async fn sync_tray_state(
     };
 
     let (new_icon, new_title) = pick_icon_and_title(&snap);
-    let sig = signature_for(&snap, web_enabled, &pin);
+    let autostart_enabled = is_linux_autostart_enabled();
+    let sig = signature_for(&snap, web_enabled, &pin, autostart_enabled);
     let menu_changed = force_menu || last_sig.as_ref() != Some(&sig);
 
     let (icon_changed, title_changed, new_rev) = {
         let mut g = shared.lock().unwrap();
         g.uziwatch_web_url = web_url;
+        g.autostart_enabled = autostart_enabled;
         let ic = g.icon_name != new_icon;
         let tc = g.title != new_title;
         if ic {
@@ -812,6 +927,13 @@ pub async fn run_tray(
                         let url = shared.lock().unwrap().uziwatch_web_url.clone();
                         open_url_in_browser(&url);
                     }
+                    TrayAction::CopyPin => {
+                        let pin = shared.lock().unwrap().current_pin.clone();
+                        if !pin.is_empty() && copy_to_clipboard(&pin) {
+                            info!("Copied UziWatch Pairing PIN to clipboard");
+                            notify_clipboard_pin(&pin);
+                        }
+                    }
                     TrayAction::ResetPin => {
                         match auth.rotate() {
                             Ok(new_pin) => {
@@ -834,6 +956,12 @@ pub async fn run_tray(
                     }
                     TrayAction::ViewLogs => open_terminal_logs(),
                     TrayAction::EditConfig => open_config_file(),
+                    TrayAction::ToggleAutostart => {
+                        let target = !shared.lock().unwrap().autostart_enabled;
+                        let new_val = set_linux_autostart(target);
+                        shared.lock().unwrap().autostart_enabled = new_val;
+                        sync_tray_state(&session_conn, &shared, &bridge, &auth, &mut last_sig, true).await;
+                    }
                     TrayAction::RestartService => {
                         info!("Tray clicked: Restarting uziwatch.service");
                         let _ = Command::new("systemctl")
