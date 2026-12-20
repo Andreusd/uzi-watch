@@ -116,23 +116,26 @@ async fn run_daemon(no_tray: bool, no_web: bool) -> ExitCode {
     let poll_handle = tokio::spawn(poll_sessions_loop(bridge.clone(), shutdown_rx.clone()));
     let ws_handle = tokio::spawn(websocket_loop(bridge.clone(), shutdown_rx.clone()));
 
-    let web_handle = if enable_web {
-        let b = bridge.clone();
-        let a = auth.clone();
-        let rx = shutdown_rx.clone();
-        Some(tokio::spawn(async move {
-            if let Err(err) = server::run_web_server(b, a, rx).await {
-                error!("UziWatch WebApp server error: {}", err);
-            }
-        }))
-    } else {
-        None
-    };
+    let web_handle: Arc<tokio::sync::Mutex<Option<(watch::Sender<bool>, tokio::task::JoinHandle<()>)>>> =
+        Arc::new(tokio::sync::Mutex::new(if enable_web {
+            let (wtx, wrx) = watch::channel(false);
+            let b = bridge.clone();
+            let a = auth.clone();
+            let task = tokio::spawn(async move {
+                if let Err(err) = server::run_web_server(b, a, wrx).await {
+                    error!("UziWatch WebApp server error: {}", err);
+                }
+            });
+            Some((wtx, task))
+        } else {
+            None
+        }));
 
     let tray_handle = if enable_tray {
         Some(tokio::spawn(tray::run_tray(
             bridge.clone(),
             auth.clone(),
+            web_handle.clone(),
             shutdown_rx.clone(),
         )))
     } else {
@@ -161,7 +164,8 @@ async fn run_daemon(no_tray: bool, no_web: bool) -> ExitCode {
     let _ = tokio::time::timeout(std::time::Duration::from_secs(3), async {
         let _ = poll_handle.await;
         let _ = ws_handle.await;
-        if let Some(wh) = web_handle {
+        if let Some((wtx, wh)) = web_handle.lock().await.take() {
+            let _ = wtx.send(true);
             let _ = wh.await;
         }
         if let Some(th) = tray_handle {

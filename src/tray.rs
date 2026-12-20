@@ -27,6 +27,7 @@ const ID_CONFIG: i32 = 5;
 const ID_SEP_APP: i32 = 6;
 const ID_OPEN_PLEX: i32 = 7;
 const ID_SEP_WEB: i32 = 8;
+const ID_TOGGLE_WEB: i32 = 18;
 const ID_OPEN_WEB: i32 = 9;
 const ID_PAIR_PIN: i32 = 10;
 const ID_RESET_PIN: i32 = 11;
@@ -39,6 +40,7 @@ const ID_STOP: i32 = 17;
 
 #[derive(Clone, Debug)]
 enum TrayAction {
+    ToggleWeb,
     OpenWeb,
     CopyPin,
     ResetPin,
@@ -206,12 +208,19 @@ impl TrayShared {
         );
 
         // 4. WebApp & Pairing section
+        add(ID_SEP_WEB, true, String::new(), true, None);
+        add(
+            ID_TOGGLE_WEB,
+            false,
+            "🌐 Web Interface".to_string(),
+            true,
+            Some(TrayAction::ToggleWeb),
+        );
         if web_enabled {
-            add(ID_SEP_WEB, true, String::new(), true, None);
             add(
                 ID_OPEN_WEB,
                 false,
-                "🌐 Open UziWatch Web".to_string(),
+                "↗️ Open UziWatch Web".to_string(),
                 true,
                 Some(TrayAction::OpenWeb),
             );
@@ -271,6 +280,9 @@ impl TrayShared {
             true,
             Some(TrayAction::StopService),
         );
+        if let Some(it) = items.iter_mut().find(|m| m.id == ID_TOGGLE_WEB) {
+            it.toggle_checked = Some(web_enabled);
+        }
         if let Some(it) = items.iter_mut().find(|m| m.id == ID_AUTOSTART) {
             it.toggle_checked = Some(self.autostart_enabled);
         }
@@ -792,9 +804,13 @@ async fn sync_tray_state(
     }
 }
 
+pub type WebServerSlot =
+    Arc<tokio::sync::Mutex<Option<(watch::Sender<bool>, tokio::task::JoinHandle<()>)>>>;
+
 pub async fn run_tray(
     bridge: Arc<Bridge>,
     auth: Arc<AuthManager>,
+    web_handle: WebServerSlot,
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
     if !has_graphical_session() {
@@ -923,6 +939,34 @@ pub async fn run_tray(
             }
             Some(action) = action_rx.recv() => {
                 match action {
+                    TrayAction::ToggleWeb => {
+                        let mut guard = web_handle.lock().await;
+                        let now_enabled = if let Some((wtx, wh)) = guard.take() {
+                            let _ = wtx.send(true);
+                            let _ = tokio::time::timeout(Duration::from_secs(2), wh).await;
+                            info!("UziWatch WebApp server stopped via tray.");
+                            false
+                        } else {
+                            let (wtx, wrx) = watch::channel(false);
+                            let b = bridge.clone();
+                            let a = auth.clone();
+                            let task = tokio::spawn(async move {
+                                if let Err(err) = crate::server::run_web_server(b, a, wrx).await {
+                                    warn!("UziWatch WebApp server error: {}", err);
+                                }
+                            });
+                            *guard = Some((wtx, task));
+                            info!("UziWatch WebApp server started via tray.");
+                            true
+                        };
+                        drop(guard);
+                        let mut new_cfg = bridge.config();
+                        new_cfg.web_enabled = now_enabled;
+                        if let Err(err) = bridge.update_config(new_cfg) {
+                            warn!("Failed persisting web_enabled in UziWatch config: {}", err);
+                        }
+                        sync_tray_state(&session_conn, &shared, &bridge, &auth, &mut last_sig, true).await;
+                    }
                     TrayAction::OpenWeb => {
                         let url = shared.lock().unwrap().uziwatch_web_url.clone();
                         open_url_in_browser(&url);
