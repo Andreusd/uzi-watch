@@ -212,13 +212,9 @@ pub fn icons_dir() -> PathBuf {
 }
 
 pub fn notification_icon_path() -> String {
-    let cfg_base = home_dir().join(".config");
     let candidates = [
-        cfg_base.join("uziwatch").join("plex-icon.png"),
+        icons_dir().join("uziwatch-128.png"),
         icons_dir().join("uziwatch.png"),
-        cfg_base.join("uziplex").join("plex-icon.png"),
-        cfg_base.join("plex-stream-monitor").join("plex-icon.png"),
-        cfg_base.join("plex-auto-downloader").join("plex-icon.png"),
     ];
 
     for path in candidates {
@@ -227,7 +223,7 @@ pub fn notification_icon_path() -> String {
         }
     }
 
-    "qbittorrent".to_string()
+    "video-display".to_string()
 }
 
 pub fn load_config() -> AppConfig {

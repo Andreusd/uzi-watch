@@ -23,9 +23,7 @@ if [[ ! -f "$HOME/.config/uziwatch/config.json" && -f "$HOME/.config/uziplex/con
   cp "$HOME/.config/uziplex/config.json" "$HOME/.config/uziwatch/config.json"
   echo "Migrated ~/.config/uziplex/config.json -> ~/.config/uziwatch/config.json"
 fi
-if [[ ! -f "$HOME/.config/uziwatch/plex-icon.png" && -f "$HOME/.config/uziplex/plex-icon.png" ]]; then
-  cp "$HOME/.config/uziplex/plex-icon.png" "$HOME/.config/uziwatch/plex-icon.png"
-fi
+rm -f "$HOME/.config/uziwatch/plex-icon.png"
 
 echo "=== 5. Installing and restarting uziwatch.service (user daemon + tray) ==="
 mkdir -p "$HOME/.config/systemd/user"
